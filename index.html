@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BTO fund tracker</title>
+<meta name="claude:search" content="A calculator and dashboard for saving toward a Singapore BTO flat. You type in your cash, CPF and SSB balances and your monthly savings, and it shows how much is still needed for the down payment, stamp duty and legal fees, a projection to key collection, and the monthly loan repayment. Clean teal and grey layout with a progress bar and a line chart. Also called a down payment tracker or house savings planner.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: summary hero on top, results column on the right, figures panel on the left (stacked below on phones). */
+:root {
+  --bg: #E6FAFC;
+  --surface: #FFFFFF;
+  --ink: #031D44;
+  --muted: #476079;
+  --line: #C3DEE3;
+  --accent: #04395E;
+  --accent-soft: #D2EDF1;
+  --cash: #04395E;
+  --invest: #70A288;
+  --ssb: #DAB785;
+  --cpf: #D5896F;
+  --good: #2D6B4B;
+  --warn: #A84B2F;
+  --good-soft: #DAEEE2;
+  --warn-soft: #F8E1D8;
+  --font-display: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #021430; --surface: #052B52; --ink: #E6FAFC; --muted: #9DB7C8; --line: #1C4770;
+    --accent: #8CC5A6; --accent-soft: #0A3A5C; --cash: #5FA3CE; --invest: #70A288; --ssb: #DAB785; --cpf: #D5896F;
+    --good: #8FD3AB; --warn: #F0A68D; --good-soft: #14423A; --warn-soft: #4B2B24; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #021430; --surface: #052B52; --ink: #E6FAFC; --muted: #9DB7C8; --line: #1C4770;
+  --accent: #8CC5A6; --accent-soft: #0A3A5C; --cash: #5FA3CE; --invest: #70A288; --ssb: #DAB785; --cpf: #D5896F;
+  --good: #8FD3AB; --warn: #F0A68D; --good-soft: #14423A; --warn-soft: #4B2B24; color-scheme: dark;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-display); font-size: 15px; line-height: 1.5;
+  padding-block: 24px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+.num { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); }
+</style>
+</head>
+<body>
+<style>
+.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
+.top h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.01em; }
+.top p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.top .asof { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+
+.hero { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 20px 20px 18px; display: grid; gap: 18px; }
+.hero-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 32px; }
+.big { font-size: clamp(36px, 7vw, 56px); font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+.big small { display: block; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--muted); margin-bottom: 8px; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+.fact { min-width: 120px; }
+.fact span { display: block; font-size: 12px; color: var(--muted); }
+.fact b { font-size: 18px; font-weight: 800; }
+.bar { display: flex; height: 22px; border-radius: 4px; overflow: hidden; background: var(--accent-soft); border: 1px solid var(--line); }
+.bar i { display: block; height: 100%; min-width: 0; transition: width .25s ease; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend em { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.legend b { color: var(--ink); font-weight: 600; }
+
+.derive { border-top: 1px solid var(--line); padding-top: 14px; }
+.derive summary { font-size: 14px; font-weight: 800; cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.derive summary::-webkit-details-marker { display: none; }
+.derive summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; }
+.derive[open] summary::before { transform: rotate(45deg); }
+.derive summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.derive[open] summary { margin-bottom: 8px; }
+.derive table { max-width: 640px; }
+.derive td { padding: 6px 6px; font-size: 14px; }
+.derive td:nth-child(2) { text-align: left; }
+.derive td.op { width: 24px; color: var(--muted); text-align: center; padding-left: 0; padding-right: 0; font-family: var(--font-mono); }
+.derive td.why { text-align: left; color: var(--muted); font-size: 12.5px; }
+.derive tr.sub td { font-weight: 800; }
+.derive tr.sub td.why { font-weight: 400; }
+.derive tr.final td { font-weight: 800; font-size: 15px; border-top: 2px solid var(--ink); border-bottom: 0; }
+.derive tr.final td.why { font-weight: 400; font-size: 12.5px; }
+.main { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
+@media (min-width: 900px) { .main { grid-template-columns: 340px minmax(0, 1fr); } .panel { order: -1; } }
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px; min-width: 0; }
+.card h2 { font-size: 16px; font-weight: 800; margin-bottom: 2px; }
+.card .sub { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+
+.panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+fieldset.wide { grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); column-gap: 28px; }
+fieldset.wide > legend, fieldset.wide > .row-total, fieldset.wide > .note, fieldset.wide > #oneoffs, fieldset.wide > button { grid-column: 1 / -1; }
+fieldset.wide > button { justify-self: start; }
+#oneoffs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 380px)); gap: 0 16px; }
+.two { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
+@media (min-width: 900px) { .two { grid-template-columns: 1fr 1fr; } }
+fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+legend { padding: 0; font-size: 12px; font-family: var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
+.oo { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; display: grid; gap: 8px; }
+.oo-top { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.oo-bot { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.oo input[type=text] { width: 100%; min-width: 0; text-align: left; }
+.oo .input { min-width: 0; }
+.field { display: grid; grid-template-columns: 1fr 132px; align-items: center; gap: 8px; min-width: 0; }
+.field label { font-size: 13.5px; min-width: 0; }
+.field label small { display: block; color: var(--muted); font-size: 11.5px; }
+.input { position: relative; }
+.input input, .input select { width: 100%; font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-height: 38px; text-align: right; }
+.input select { text-align: left; }
+.input.pre input { padding-left: 24px; }
+.input.pre::before { content: "$"; position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 13px; pointer-events: none; }
+.input.suf input { padding-right: 28px; }
+.input.suf::after { content: attr(data-suf); position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 12px; pointer-events: none; }
+input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.row-total { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; font-size: 13.5px; }
+.row-total b { font-variant-numeric: tabular-nums; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+button { font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; min-height: 38px; border-radius: 6px; cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+button:hover { border-color: var(--accent); }
+.note { font-size: 12px; color: var(--muted); margin: 0; }
+
+.pill { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.pill.good { background: var(--good-soft); color: var(--good); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+
+.chart { width: 100%; max-width: 760px; height: auto; display: block; margin: 0 auto; }
+.chart text { fill: var(--muted); font-family: var(--font-mono); font-size: 11px; }
+.chart .gridl { stroke: var(--line); stroke-width: 1; }
+.chart .target { stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.chart .line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
+.chart .dot { fill: var(--accent); }
+.chart .endlab { fill: var(--ink); font-weight: 500; }
+.chart .tlab { fill: var(--warn); }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+th:first-child, td:first-child { text-align: left; }
+th { font-size: 11.5px; font-weight: 600; font-family: var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+tr.sel td { background: var(--accent-soft); }
+.scroll { overflow-x: auto; }
+
+.pay { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.pay > div { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+.pay span { font-size: 12px; color: var(--muted); display: block; }
+.pay b { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; }
+.pay small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.tabs { display: flex; gap: 8px; position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0 8px; overflow-x: auto; }
+.tab { flex: 1 1 0; min-width: 0; text-align: left; padding: 10px 12px; border-radius: 8px; display: grid; gap: 1px; min-height: 52px; }
+.tab .t-name { font-size: 15px; font-weight: 800; }
+.tab .t-sub { font-size: 12px; font-weight: 500; opacity: .8; font-variant-numeric: tabular-nums; }
+.tab[aria-selected="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.pnl { display: flex; flex-direction: column; gap: 16px; }
+[hidden] { display: none !important; }
+.ci { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; display: grid; gap: 8px; }
+.ci-top { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.ci-mid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ci .input { min-width: 0; }
+.ci input[type=text] { text-align: left; }
+.ci .lab { font-size: 11.5px; color: var(--muted); margin-bottom: 2px; display: block; }
+.ci-state { font-size: 12px; }
+td.l, th.l { text-align: left; }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Big-ticket tracker</h1>
+      <p>House, wedding and renovation</p>
+    </div>
+    <div class="asof" id="asofLabel"></div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Big-ticket items">
+    <button type="button" class="tab" role="tab" id="tab-house" aria-controls="panel-house" aria-selected="true"><span class="t-name">House</span><span class="t-sub" id="sub-house"></span></button>
+    <button type="button" class="tab" role="tab" id="tab-wedding" aria-controls="panel-wedding" aria-selected="false" tabindex="-1"><span class="t-name">Wedding</span><span class="t-sub" id="sub-wedding"></span></button>
+    <button type="button" class="tab" role="tab" id="tab-reno" aria-controls="panel-reno" aria-selected="false" tabindex="-1"><span class="t-name">Renovation</span><span class="t-sub" id="sub-reno"></span></button>
+  </nav>
+
+  <div class="pnl" id="panel-house" role="tabpanel" aria-labelledby="tab-house">
+  <p class="note" style="margin:0">Bishan Sin Ming C42, 4-room Type 1, $700,300</p>
+
+  <section class="hero" aria-live="polite">
+    <div class="hero-head">
+      <div class="big num"><small>Still to find, with stamp duty and legal fees</small><span id="remain">$0</span></div>
+      <div class="facts">
+        <div class="fact"><span>Needed at key collection</span><b class="num" id="need">$0</b></div>
+        <div class="fact"><span id="haveLab">You have now</span><b class="num" id="have">$0</b></div>
+        <div class="fact"><span>Funded now</span><b class="num" id="pct">0%</b></div>
+        <div class="fact"><span id="afterLab">At collection</span><b class="num" id="after">$0</b></div>
+      </div>
+    </div>
+    <div>
+      <div class="bar" id="bar" role="img" aria-label="Funds by source against the amount needed"></div>
+      <div class="legend" id="legend" style="margin-top:10px"></div>
+    </div>
+    <details class="derive">
+      <summary>How the amount needed is worked out</summary>
+      <div class="scroll"><table><tbody id="derive"></tbody></table></div>
+    </details>
+  </section>
+
+  <section class="card">
+        <fieldset class="wide">
+          <legend>Balances</legend>
+          <div class="field"><label for="asOf">As of<small>Date of these balances</small></label><div class="input"><input type="date" id="asOf" data-k="asOf"></div></div>
+          <div class="field"><label for="cash">Cash<small id="cashNote"></small></label><div class="input pre"><input type="number" id="cash" data-k="cash" inputmode="decimal" step="100" min="0"></div></div>
+          <div class="field"><label for="ssb">SSB<small>Redeemable, cash arrives next month</small></label><div class="input pre"><input type="number" id="ssb" data-k="ssb" inputmode="decimal" step="100" min="0"></div></div>
+          <div class="field"><label for="cpf1">CPF, account 1</label><div class="input pre"><input type="number" id="cpf1" data-k="cpf1" inputmode="decimal" step="100" min="0"></div></div>
+          <div class="field"><label for="cpf2">CPF, account 2</label><div class="input pre"><input type="number" id="cpf2" data-k="cpf2" inputmode="decimal" step="100" min="0"></div></div>
+          <div class="row-total"><span>Total</span><b id="totalHave">$0</b></div>
+        </fieldset>
+      </section>
+
+  <section class="card">
+        <fieldset class="wide">
+          <legend>Saving plan</legend>
+          <div class="field"><label for="mCash">Cash per month</label><div class="input pre"><input type="number" id="mCash" data-k="mCash" inputmode="decimal" step="100" min="0"></div></div>
+          <div class="field"><label for="mCpf">CPF per month</label><div class="input pre"><input type="number" id="mCpf" data-k="mCpf" inputmode="decimal" step="100" min="0"></div></div>
+          <div class="field"><label for="collect">Key collection<small>Assumed at the start of the month</small></label><div class="input"><select id="collect" data-k="collect"></select></div></div>
+        </fieldset>
+      </section>
+
+  <section class="card">
+        <fieldset class="wide">
+          <legend>One-off amounts</legend>
+          <p class="note" style="margin:0 0 10px">Cash that arrives once, such as a bonus or a gift. Anything you add here is counted as cash in hand, ahead of key collection.</p>
+          <div id="oneoffs"></div>
+          <button type="button" id="addOneoff">Add an amount</button>
+        </fieldset>
+      </section>
+
+  <section class="card">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
+          <div><h2>Projection to key collection</h2><p class="sub" id="projSub"></p></div>
+          <span class="pill" id="projPill"></span>
+        </div>
+        <svg class="chart" id="chart" viewBox="0 0 640 270" role="img" aria-label="Projected funds each month against the amount needed"></svg>
+        <p class="note" id="projNote"></p>
+      </section>
+
+  <section class="card">
+        <h2>If key collection is…</h2>
+        <p class="sub">What you would have spare or be short at each month, at your current saving plan.</p>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Collection</th><th>Months saved</th><th>Funds</th><th>Spare / short</th></tr></thead>
+            <tbody id="scen"></tbody>
+          </table>
+        </div>
+      </section>
+
+  <div class="two">
+    <section class="card">
+        <fieldset>
+          <legend>Costs at collection</legend>
+          <div class="field"><label for="price">Flat price</label><div class="input pre"><input type="number" id="price" data-k="price" inputmode="decimal" step="100" min="0"></div></div>
+          <div class="field"><label for="fee">Option fee already paid</label><div class="input pre"><input type="number" id="fee" data-k="fee" inputmode="decimal" step="100" min="0"></div></div>
+          <div class="field"><label for="ltv">Loan share</label><div class="input suf" data-suf="%"><input type="number" id="ltv" data-k="ltv" inputmode="decimal" step="1" min="0" max="75"></div></div>
+          <div class="field"><label for="bsd">Buyer's stamp duty<small>Worked out from the price</small></label><div class="input pre"><input type="number" id="bsd" disabled></div></div>
+          <div class="field"><label for="legal">Legal fees<small>Estimate</small></label><div class="input pre"><input type="number" id="legal" data-k="legal" inputmode="decimal" step="100" min="0"></div></div>
+          <div class="field"><label for="other">Other small fees<small>Estimate</small></label><div class="input pre"><input type="number" id="other" data-k="other" inputmode="decimal" step="50" min="0"></div></div>
+        </fieldset>
+      </section>
+    <section class="card">
+        <fieldset>
+          <legend>Loan</legend>
+          <div class="field"><label for="income">Combined gross income<small>Per month</small></label><div class="input pre"><input type="number" id="income" data-k="income" inputmode="decimal" step="100" min="0"></div></div>
+          <div class="field"><label for="hdbRate">HDB loan rate</label><div class="input suf" data-suf="%"><input type="number" id="hdbRate" data-k="hdbRate" inputmode="decimal" step="0.01" min="0"></div></div>
+          <div class="field"><label for="sora">3M compounded SORA<small>28 Dec 2026, floating</small></label><div class="input suf" data-suf="%"><input type="number" id="sora" data-k="sora" inputmode="decimal" step="0.01" min="0"></div></div>
+          <div class="field"><label for="spread">Bank spread<small>Assumed, ask the bank</small></label><div class="input suf" data-suf="%"><input type="number" id="spread" data-k="spread" inputmode="decimal" step="0.05" min="0"></div></div>
+          <div class="field"><label for="years">Loan years</label><div class="input suf" data-suf="yr"><input type="number" id="years" data-k="years" inputmode="decimal" step="1" min="5" max="30"></div></div>
+        </fieldset>
+      </section>
+  </div>
+
+  <section class="card">
+      <h2>Monthly loan repayment</h2>
+      <p class="sub" id="paySub"></p>
+      <div class="pay" id="pay"></div>
+      <p class="note" id="payNote" style="margin-top:10px"></p>
+    </section>
+
+      <div class="actions">
+        <button type="button" id="reset">Reset house figures to my 30 Dec figures</button>
+      </div>
+      <p class="note" id="saveNote">Your figures are saved in this browser, so they will be here next time you open the page.</p>
+  </div>
+
+  <div id="costPanels"></div>
+</div>
+
+<script>
+(function () {
+  var DEFAULTS = {
+    asOf: '2026-12-30', cash: 75000, ssb: 10000, cpf1: 19000, cpf2: 31000,
+    mCash: 5000, mCpf: 2800, oneoffs: [{ name: 'Bonus', amt: 8000, month: '2027-01' }], collect: '2027-06', tab: 'house', wedding: [], reno: [],
+    price: 700300, fee: 17507.5, ltv: 75, legal: 3000, other: 100,
+    income: 13200, hdbRate: 2.6, sora: 1.55, spread: 0.8, years: 25
+  };
+  var KEY = 'btoFundTracker.v1';
+  var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var S = {};
+  var $ = function (id) { return document.getElementById(id); };
+
+  function load() {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+    S = Object.assign({}, DEFAULTS, saved || {});
+    if (saved && !Array.isArray(saved.oneoffs)) {
+      S.oneoffs = (saved.bonus > 0) ? [{ name: 'Bonus', amt: saved.bonus, month: saved.bonusMonth || '2027-01' }] : [];
+    }
+    S.oneoffs = (S.oneoffs || []).map(function (o) { return { name: String(o.name || ''), amt: +o.amt || 0, month: o.month }; });
+    delete S.bonus; delete S.bonusMonth;
+    ['wedding', 'reno'].forEach(function (k) {
+      S[k] = (Array.isArray(S[k]) ? S[k] : []).map(function (c) { return { name: String(c.name || ''), budget: +c.budget || 0, paid: +c.paid || 0, due: c.due || '' }; });
+    });
+    if (['house', 'wedding', 'reno'].indexOf(S.tab) < 0) S.tab = 'house';
+  }
+  function freshDefaults() {
+    var d = Object.assign({}, DEFAULTS);
+    d.oneoffs = DEFAULTS.oneoffs.map(function (o) { return Object.assign({}, o); });
+    d.wedding = []; d.reno = [];
+    return d;
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+  }
+
+  var money = function (n) { return (n < 0 ? '\u2212' : '') + '$' + Math.round(Math.abs(n)).toLocaleString('en-SG'); };
+  var kfmt = function (n) { return '$' + Math.round(n / 1000) + 'k'; };
+
+  function bsd(p) {
+    var a = Math.min(p, 180000) * 0.01;
+    var b = Math.max(Math.min(p, 360000) - 180000, 0) * 0.02;
+    var c = Math.max(Math.min(p, 1000000) - 360000, 0) * 0.03;
+    var d = Math.max(Math.min(p, 1500000) - 1000000, 0) * 0.04;
+    var e = Math.max(Math.min(p, 3000000) - 1500000, 0) * 0.05;
+    var f = Math.max(p - 3000000, 0) * 0.06;
+    return a + b + c + d + e + f;
+  }
+  function pmt(P, ratePct, years) {
+    var i = ratePct / 1200, n = years * 12;
+    if (i === 0) return P / n;
+    return P * i / (1 - Math.pow(1 + i, -n));
+  }
+  function ym(s) { var p = String(s).split('-'); return { y: +p[0], m: +p[1] }; }
+  function monthIndex(s) { var o = ym(s); return o.y * 12 + (o.m - 1); }
+  function monthLabel(idx) { return MONTHS[((idx % 12) + 12) % 12] + ' ' + Math.floor(idx / 12); }
+  function shortLabel(idx) { return MONTHS[((idx % 12) + 12) % 12]; }
+  function asOfIndex() { var d = String(S.asOf || DEFAULTS.asOf).split('-'); return +d[0] * 12 + (+d[1] - 1); }
+
+  function model(collectKey) {
+    var ai = asOfIndex();
+    var ci = monthIndex(collectKey);
+    var n = Math.max(0, ci - ai - 1);
+    var have = S.cash + S.ssb + S.cpf1 + S.cpf2;
+    var loan = S.price * S.ltv / 100;
+    var downCash = S.price - loan - S.fee;
+    var duty = bsd(S.price);
+    var need = downCash + duty + S.legal + S.other;
+    var oneIn = S.oneoffs.reduce(function (a, o) { return a + (o.amt > 0 ? o.amt : 0); }, 0);
+    var base = have;
+    have = base + oneIn;
+    var monthly = S.mCash + S.mCpf;
+    var funds = have + n * monthly;
+    return { ai: ai, ci: ci, n: n, base: base, have: have, loan: loan, downCash: downCash, duty: duty, need: need, oneIn: oneIn,
+             monthly: monthly, funds: funds, spare: funds - need };
+  }
+
+  function buildMonthSelects() {
+    var ai = asOfIndex(), i, opt;
+    var cm = $('collect');
+    cm.innerHTML = '';
+    for (i = 3; i <= 7; i++) {
+      var idx2 = ai + i, v2 = Math.floor(idx2 / 12) + '-' + String((idx2 % 12) + 1).padStart(2, '0');
+      opt = document.createElement('option'); opt.value = v2; opt.textContent = monthLabel(idx2); cm.appendChild(opt);
+    }
+    if (![].some.call(cm.options, function (o) { return o.value === S.collect; })) S.collect = cm.options[Math.min(2, cm.options.length - 1)].value;
+    cm.value = S.collect;
+    buildOneoffs();
+  }
+
+  function monthValue(idx) { return Math.floor(idx / 12) + '-' + String((idx % 12) + 1).padStart(2, '0'); }
+  function buildOneoffs() {
+    var host = $('oneoffs');
+    host.innerHTML = S.oneoffs.map(function (o, k) {
+      return '<div class="oo" data-i="' + k + '">' +
+        '<div class="oo-top"><div class="input"><input type="text" data-oo="name" id="oo-name-' + k + '" aria-label="Name of amount ' + (k + 1) + '" placeholder="Name, e.g. Bonus" maxlength="40" value="' + String(o.name).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '"></div><button type="button" data-oo-del="' + k + '" aria-label="Remove amount ' + (k + 1) + '">Remove</button></div>' +
+        '<div class="oo-bot"><div class="input pre"><input type="number" data-oo="amt" id="oo-amt-' + k + '" aria-label="Amount ' + (k + 1) + '" inputmode="decimal" step="500" min="0" placeholder="0" value="' + (o.amt || '') + '"></div>' +
+        '</div></div>';
+    }).join('') || '<p class="note" style="margin:0 0 10px">Nothing added yet.</p>';
+  }
+
+  function fillInputs() {
+    document.querySelectorAll('[data-k]').forEach(function (el) {
+      var k = el.getAttribute('data-k');
+      if (el.tagName === 'SELECT') el.value = S[k]; else el.value = S[k];
+    });
+  }
+
+  function render() {
+    var m = model(S.collect);
+    $('asofLabel').textContent = 'Balances as of ' + S.asOf;
+    $('totalHave').textContent = money(m.have);
+    if (document.activeElement !== $('cash')) $('cash').value = S.cash + m.oneIn;
+    $('cashNote').textContent = m.oneIn > 0 ? 'Includes ' + money(m.oneIn) + ' in one-off amounts' : '';
+    $('bsd').value = Math.round(m.duty);
+
+    // hero
+    var remain = Math.max(0, m.need - m.have);
+    $('remain').textContent = money(remain);
+    $('need').textContent = money(m.need);
+    $('have').textContent = money(m.have);
+    $('pct').textContent = Math.min(100, Math.round(m.have / m.need * 100)) + '%';
+    var parts = [
+      { n: 'Cash', v: S.cash + m.oneIn, c: 'var(--cash)', x: m.oneIn > 0 ? ' (incl. ' + money(m.oneIn) + ' one-off)' : '' },
+      { n: 'SSB', v: S.ssb, c: 'var(--invest)' },
+      { n: 'CPF', v: S.cpf1 + S.cpf2, c: 'var(--cpf)' }
+    ];
+    var total = Math.max(m.need, m.have);
+    $('bar').innerHTML = parts.map(function (p) { return '<i style="width:' + (p.v / total * 100) + '%;background:' + p.c + '"></i>'; }).join('');
+    $('legend').innerHTML = parts.map(function (p) { return '<span><em style="background:' + p.c + '"></em>' + p.n + ' <b class="num">' + money(p.v) + '</b>' + (p.x || '') + '</span>'; }).join('') +
+      '<span><em style="background:var(--accent-soft);border:1px solid var(--line)"></em>Still to find <b class="num">' + money(remain) + '</b></span>';
+
+    var dp = S.price - m.loan;
+    var cashDue = dp - S.fee;
+    function r(op, label, amt, why, cls) { return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td class="op">' + op + '</td><td>' + label + '</td><td>' + amt + '</td><td class="why">' + why + '</td></tr>'; }
+    $('derive').innerHTML =
+      r('', 'Flat price', money(S.price), '') +
+      r('\u2212', 'HDB loan', money(m.loan), S.ltv + '% of the price') +
+      r('=', 'Down payment', money(dp), (100 - S.ltv) + '% of the price, paid in cash or CPF', 'sub') +
+      r('\u2212', 'Option fee already paid', money(S.fee), 'paid when you booked the flat') +
+      r('=', 'Still due from you', money(cashDue), '') +
+      r('+', 'Buyer\u2019s stamp duty', money(m.duty), 'tiered rate on the price: 1% to 6%') +
+      r('+', 'Legal fees', money(S.legal), 'estimate') +
+      r('+', 'Other small fees', money(S.other), 'estimate') +
+      r('=', 'Needed at key collection', money(m.need), 'cash and CPF together', 'sub') +
+      r('\u2212', 'What you have now', money(m.base), 'cash, SSB and CPF') +
+      (m.oneIn > 0 ? r('\u2212', 'One-off amounts', money(m.oneIn), 'added to cash') : '') +
+      r('=', 'Still to find now', money(Math.max(0, m.need - m.have)), money(Math.max(0, cashDue - m.have)) + ' before stamp duty and fees' + (m.oneIn > 0 ? '' : ', as on your sheet'), 'sub') +
+      r('\u2212', 'Saving until collection', money(m.n * m.monthly), m.n + ' months at ' + money(m.monthly) + ' a month') +
+      r('=', m.spare >= 0 ? 'Spare at collection' : 'Still short at collection', money(Math.abs(m.spare)), 'for ' + monthLabel(m.ci), 'final');
+    $('after').textContent = money(Math.abs(m.spare));
+    $('afterLab').textContent = (m.spare >= 0 ? 'Spare at ' : 'Short at ') + monthLabel(m.ci);
+    $('after').style.color = m.spare >= 0 ? 'var(--good)' : 'var(--warn)';
+
+    // projection summary
+    var pill = $('projPill');
+    if (m.spare >= 0) { pill.className = 'pill good'; pill.textContent = money(m.spare) + ' spare'; }
+    else { pill.className = 'pill warn'; pill.textContent = money(-m.spare) + ' short'; }
+    $('projSub').textContent = 'Saving ' + money(m.monthly) + ' a month (' + money(S.mCash) + ' cash, ' + money(S.mCpf) + ' CPF) until ' + monthLabel(m.ci) + '.';
+    var notes = [];
+    if (m.n === 0) notes.push('There is no full month of saving before collection.');
+    if (m.oneIn > 0) notes.push('Includes ' + money(m.oneIn) + ' in one-off amounts.');
+    if (m.n > 0 && m.spare < 0) notes.push('You would need about ' + money((m.need - m.have) / m.n) + ' a month, in cash and CPF together, to close the gap.');
+    $('projNote').textContent = notes.join(' ');
+
+    drawChart(m);
+    $('sub-house').textContent = remain > 0 ? money(remain) + ' to find' : 'Fully funded';
+
+    // scenarios
+    var rows = '';
+    var cm = $('collect');
+    [].forEach.call(cm.options, function (o) {
+      var s = model(o.value);
+      var cls = s.spare >= 0 ? 'good' : 'warn';
+      var txt = s.spare >= 0 ? money(s.spare) + ' spare' : money(-s.spare) + ' short';
+      rows += '<tr' + (o.value === S.collect ? ' class="sel"' : '') + '><td>' + o.textContent + '</td><td>' + s.n + '</td><td>' + money(s.funds) + '</td><td><span class="pill ' + cls + '">' + txt + '</span></td></tr>';
+    });
+    $('scen').innerHTML = rows;
+
+    // repayments
+    var hdb = pmt(m.loan, S.hdbRate, Math.min(S.years, 25));
+    var bankRate = S.sora + S.spread;
+    var bank = pmt(m.loan, bankRate, S.years);
+    var bankUp = pmt(m.loan, bankRate + 1, S.years);
+    var stress = pmt(m.loan, 4, S.years);
+    var msr = S.income > 0 ? hdb / S.income * 100 : 0;
+    var tdsr = S.income > 0 ? stress / S.income * 100 : 0;
+    $('paySub').textContent = 'Loan of ' + money(m.loan) + ' (' + S.ltv + '% of the price).';
+    $('pay').innerHTML =
+      '<div><span>HDB loan at ' + S.hdbRate + '%, ' + Math.min(S.years, 25) + ' years</span><b class="num">' + money(hdb) + '</b><small>' + msr.toFixed(0) + '% of income. The limit is 30%, or ' + money(S.income * 0.3) + '.</small></div>' +
+      '<div><span>Bank loan at ' + bankRate.toFixed(2) + '%, ' + S.years + ' years</span><b class="num">' + money(bank) + '</b><small>SORA ' + S.sora.toFixed(2) + '% + ' + S.spread.toFixed(2) + '% spread. It is floating: if SORA rises 1 point, the payment becomes ' + money(bankUp) + '.</small></div>' +
+      '<div><span>Bank stress test at 4%</span><b class="num">' + money(stress) + '</b><small>' + tdsr.toFixed(0) + '% of income. The total debt limit is 55%.</small></div>';
+    $('payNote').textContent = 'The HDB loan is capped at 25 years. It also needs household income of $14,000 a month or less, so ask HDB whether bonuses count.';
+  }
+
+  function drawChart(m) {
+    var W = 640, H = 270, L = 52, R = 16, T = 18, B = 34;
+    var pw = W - L - R, ph = H - T - B;
+    var pts = [], t;
+    for (t = 0; t <= m.n; t++) {
+      var f = m.have + t * m.monthly;
+      pts.push(f);
+    }
+    var lo = Math.min(m.have, m.need), hi = Math.max(m.need, pts[pts.length - 1]);
+    var step = 20000;
+    var y0 = Math.floor((lo * 0.85) / step) * step, y1 = Math.ceil((hi * 1.04) / step) * step;
+    if (y1 - y0 < step * 2) y1 = y0 + step * 2;
+    var X = function (i) { return L + (m.n === 0 ? pw / 2 : (i / m.n) * pw); };
+    var Y = function (v) { return T + ph - ((v - y0) / (y1 - y0)) * ph; };
+    var g = '', v;
+    for (v = y0; v <= y1; v += step) {
+      g += '<line class="gridl" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v) + '" y2="' + Y(v) + '"/>';
+      g += '<text x="' + (L - 8) + '" y="' + (Y(v) + 4) + '" text-anchor="end">' + kfmt(v) + '</text>';
+    }
+    var path = pts.map(function (p, i) { return (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p).toFixed(1); }).join(' ');
+    var xl = '';
+    var every = m.n > 8 ? 2 : 1;
+    for (t = 0; t <= m.n; t += every) {
+      xl += '<text x="' + X(t) + '" y="' + (H - 12) + '" text-anchor="middle">' + (t === 0 ? 'Now' : shortLabel(m.ai + t)) + '</text>';
+    }
+    var dots = pts.map(function (p, i) { return '<circle class="dot" cx="' + X(i) + '" cy="' + Y(p) + '" r="' + (i === pts.length - 1 ? 5 : 3) + '"/>'; }).join('');
+    var last = pts[pts.length - 1];
+    var endLab = '<text class="endlab" x="' + Math.min(X(m.n), W - R - 4) + '" y="' + (Y(last) - 12) + '" text-anchor="end">' + money(last) + '</text>';
+    var tgt = '<line class="target" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(m.need) + '" y2="' + Y(m.need) + '"/>' +
+              '<text class="tlab" x="' + (L + 4) + '" y="' + (Y(m.need) - 6) + '">Needed ' + money(m.need) + '</text>';
+    var bon = '';
+    $('chart').innerHTML = g + tgt + '<path class="line" d="' + path + '"/>' + dots + endLab + bon + xl +
+      '<text x="' + L + '" y="' + (T - 6) + '">Cash, SSB and CPF together</text>';
+  }
+
+  function onInput(e) {
+    var el = e.target, oo = el.getAttribute && el.getAttribute('data-oo');
+    if (oo) {
+      var row = el.closest('.oo'), o = S.oneoffs[+row.getAttribute('data-i')];
+      if (!o) return;
+      if (oo === 'amt') { var a = parseFloat(el.value); o.amt = isFinite(a) ? a : 0; } else o[oo] = el.value;
+      save(); render(); return;
+    }
+    var k = el.getAttribute && el.getAttribute('data-k');
+    if (!k) return;
+    if (el.tagName === 'SELECT' || el.type === 'date') {
+      S[k] = el.value;
+      if (k === 'asOf') { buildMonthSelects(); }
+    } else {
+      var v = parseFloat(el.value);
+      S[k] = isFinite(v) ? v : 0;
+      if (k === 'cash') S.cash = S.oneoffs.reduce(function (a, o) { return a - (o.amt > 0 ? o.amt : 0); }, S.cash);
+    }
+    save(); render();
+  }
+
+  $('reset').addEventListener('click', function () {
+    var keep = { wedding: S.wedding, reno: S.reno, tab: S.tab }; S = Object.assign(freshDefaults(), keep); buildMonthSelects(); fillInputs(); save(); render(); costRefresh();
+  });
+  document.addEventListener('click', function (e) {
+    var d = e.target.closest && e.target.closest('[data-oo-del]');
+    if (d) { S.oneoffs.splice(+d.getAttribute('data-oo-del'), 1); buildOneoffs(); save(); render(); return; }
+    if (e.target.id === 'addOneoff') {
+      var ai = asOfIndex();
+      S.oneoffs.push({ name: '', amt: 0, month: monthValue(ai + 1) });
+      buildOneoffs(); save(); render();
+      var last = $('oo-name-' + (S.oneoffs.length - 1)); if (last) last.focus();
+    }
+  });
+  document.addEventListener('input', onInput);
+  document.addEventListener('change', onInput);
+
+  load(); buildMonthSelects(); fillInputs(); render();
+
+  /* ---- Wedding and renovation ---- */
+  var COST = {
+    wedding: { title: 'Wedding', blurb: 'List each cost with its budget, what you have paid and when the rest is due.', ph: 'e.g. Venue deposit' },
+    reno:    { title: 'Renovation', blurb: 'List each contractor or purchase with its quote, what you have paid and when the rest is due.', ph: 'e.g. Carpentry' }
+  };
+  var esc = function (t) { return String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); };
+
+  function buildCostPanels() {
+    $('costPanels').innerHTML = Object.keys(COST).map(function (k) {
+      var c = COST[k];
+      return '<div class="pnl" id="panel-' + k + '" role="tabpanel" aria-labelledby="tab-' + k + '" hidden>' +
+        '<section class="hero" aria-live="polite"><div class="hero-head">' +
+          '<div class="big num"><small>Still to pay for the ' + c.title.toLowerCase() + '</small><span id="' + k + '-left">$0</span></div>' +
+          '<div class="facts"><div class="fact"><span>Total budget</span><b class="num" id="' + k + '-budget">$0</b></div>' +
+          '<div class="fact"><span>Paid so far</span><b class="num" id="' + k + '-paid">$0</b></div>' +
+          '<div class="fact"><span>Paid</span><b class="num" id="' + k + '-pct">0%</b></div></div></div>' +
+          '<div><div class="bar" id="' + k + '-bar" role="img" aria-label="Paid against the total budget"></div><div class="legend" id="' + k + '-legend" style="margin-top:10px"></div></div></section>' +
+        '<div class="main"><div class="col">' +
+          '<section class="card"><h2>By item</h2><p class="sub">Biggest amounts left to pay first.</p><div class="scroll"><table><thead><tr><th class="l">Item</th><th>Budget</th><th>Paid</th><th>Left</th></tr></thead><tbody id="' + k + '-rows"></tbody></table></div></section>' +
+          '<section class="card"><h2>Still to pay, by month</h2><p class="sub">When the unpaid amounts fall due.</p><div class="scroll"><table><thead><tr><th class="l">Due</th><th>Amount</th><th>Running total</th></tr></thead><tbody id="' + k + '-months"></tbody></table></div><p class="note" id="' + k + '-note" style="margin-top:10px"></p></section>' +
+        '</div><aside class="panel"><section class="card"><fieldset><legend>' + c.title + ' items</legend>' +
+          '<p class="note" style="margin:0 0 10px">' + c.blurb + ' These are tracked on their own and do not use the house savings.</p>' +
+          '<div id="' + k + '-items"></div><button type="button" data-cost-add="' + k + '">Add an item</button></fieldset></section></aside></div></div>';
+    }).join('');
+  }
+
+  function dueOptions(sel) {
+    var ai = asOfIndex(), i, o = '<option value="">Not set</option>', seen = false;
+    for (i = 0; i < 36; i++) { var v = monthValue(ai + i); if (v === sel) seen = true; o += '<option value="' + v + '">' + monthLabel(ai + i) + '</option>'; }
+    if (sel && !seen) { var p = ym(sel); o += '<option value="' + sel + '">' + monthLabel(p.y * 12 + p.m - 1) + '</option>'; }
+    return o;
+  }
+
+  function buildCostItems(k) {
+    var list = S[k], host = $(k + '-items');
+    host.innerHTML = list.map(function (c, i) {
+      return '<div class="ci" data-k2="' + k + '" data-i="' + i + '">' +
+        '<div class="ci-top"><div class="input"><input type="text" data-ci="name" id="' + k + '-name-' + i + '" aria-label="Item ' + (i + 1) + ' name" placeholder="' + esc(COST[k].ph) + '" maxlength="60" value="' + esc(c.name) + '"></div>' +
+        '<button type="button" data-ci-del="' + i + '" data-ci-kind="' + k + '" aria-label="Remove item ' + (i + 1) + '">Remove</button></div>' +
+        '<div class="ci-mid"><div><span class="lab">Budget</span><div class="input pre"><input type="number" data-ci="budget" id="' + k + '-budget-' + i + '" aria-label="Item ' + (i + 1) + ' budget" inputmode="decimal" step="100" min="0" placeholder="0" value="' + (c.budget || '') + '"></div></div>' +
+        '<div><span class="lab">Paid so far</span><div class="input pre"><input type="number" data-ci="paid" id="' + k + '-paidin-' + i + '" aria-label="Item ' + (i + 1) + ' paid so far" inputmode="decimal" step="100" min="0" placeholder="0" value="' + (c.paid || '') + '"></div></div></div>' +
+        '<div><span class="lab">Rest due</span><div class="input"><select data-ci="due" id="' + k + '-due-' + i + '" aria-label="Item ' + (i + 1) + ' due month">' + dueOptions(c.due) + '</select></div></div>' +
+        '</div>';
+    }).join('') || '<p class="note" style="margin:0 0 10px">Nothing added yet. Add your first item below.</p>';
+    list.forEach(function (c, i) { $(k + '-due-' + i).value = c.due; });
+  }
+
+  function renderCost(k) {
+    var list = S[k], budget = 0, paid = 0, left = 0;
+    list.forEach(function (c) { budget += c.budget; paid += c.paid; left += Math.max(0, c.budget - c.paid); });
+    var total = Math.max(budget, paid);
+    $(k + '-left').textContent = money(left);
+    $(k + '-budget').textContent = money(budget);
+    $(k + '-paid').textContent = money(paid);
+    $(k + '-pct').textContent = (budget > 0 ? Math.min(100, Math.round(paid / budget * 100)) : 0) + '%';
+    $(k + '-bar').innerHTML = total > 0 ? '<i style="width:' + (Math.min(paid, budget) / total * 100) + '%;background:var(--invest)"></i>' : '';
+    $(k + '-legend').innerHTML = '<span><em style="background:var(--invest)"></em>Paid <b class="num">' + money(paid) + '</b></span>' +
+      '<span><em style="background:var(--accent-soft);border:1px solid var(--line)"></em>Still to pay <b class="num">' + money(left) + '</b></span>';
+    $('sub-' + k).textContent = budget === 0 ? 'Add items' : (left > 0 ? money(left) + ' to pay' : 'All paid');
+
+    var rows = list.map(function (c) { return { name: c.name || 'Unnamed item', budget: c.budget, paid: c.paid, left: Math.max(0, c.budget - c.paid), over: Math.max(0, c.paid - c.budget) }; })
+      .sort(function (a, b) { return b.left - a.left; });
+    $(k + '-rows').innerHTML = rows.length ? rows.map(function (r) {
+      var tag = r.over > 0 ? ' <span class="pill warn">' + money(r.over) + ' over</span>' : (r.budget > 0 && r.left === 0 ? ' <span class="pill good">Paid</span>' : '');
+      return '<tr><td class="l">' + esc(r.name) + tag + '</td><td>' + money(r.budget) + '</td><td>' + money(r.paid) + '</td><td>' + money(r.left) + '</td></tr>';
+    }).join('') : '<tr><td class="l" colspan="4">No items yet.</td></tr>';
+
+    var by = {}, undated = 0;
+    list.forEach(function (c) {
+      var l = Math.max(0, c.budget - c.paid); if (l <= 0) return;
+      if (c.due) by[c.due] = (by[c.due] || 0) + l; else undated += l;
+    });
+    var keys = Object.keys(by).sort(), run = 0, out = '';
+    keys.forEach(function (d) { run += by[d]; var p = ym(d); out += '<tr><td class="l">' + monthLabel(p.y * 12 + p.m - 1) + '</td><td>' + money(by[d]) + '</td><td>' + money(run) + '</td></tr>'; });
+    if (undated > 0) { run += undated; out += '<tr><td class="l">No date set</td><td>' + money(undated) + '</td><td>' + money(run) + '</td></tr>'; }
+    $(k + '-months').innerHTML = out || '<tr><td class="l" colspan="3">Nothing left to pay.</td></tr>';
+    $(k + '-note').textContent = undated > 0 ? 'Set a due month on each item to see when the money is needed.' : '';
+  }
+
+  function setTab(t, focus) {
+    S.tab = t;
+    ['house', 'wedding', 'reno'].forEach(function (k) {
+      var on = k === t, tb = $('tab-' + k), pn = $('panel-' + k);
+      tb.setAttribute('aria-selected', on ? 'true' : 'false'); tb.tabIndex = on ? 0 : -1;
+      if (pn) pn.hidden = !on;
+      if (on && focus) tb.focus();
+    });
+    save();
+    try { history.replaceState(null, '', '#' + t); } catch (e) {}
+  }
+
+  buildCostPanels();
+  ['wedding', 'reno'].forEach(function (k) { buildCostItems(k); renderCost(k); });
+  document.addEventListener('click', function (e) {
+    var tb = e.target.closest && e.target.closest('.tab');
+    if (tb) { setTab(tb.id.replace('tab-', '')); return; }
+    var add = e.target.closest && e.target.closest('[data-cost-add]');
+    if (add) {
+      var k = add.getAttribute('data-cost-add');
+      S[k].push({ name: '', budget: 0, paid: 0, due: '' });
+      buildCostItems(k); save(); renderCost(k);
+      var f = $(k + '-name-' + (S[k].length - 1)); if (f) f.focus();
+      return;
+    }
+    var del = e.target.closest && e.target.closest('[data-ci-del]');
+    if (del) {
+      var k2 = del.getAttribute('data-ci-kind');
+      S[k2].splice(+del.getAttribute('data-ci-del'), 1);
+      buildCostItems(k2); save(); renderCost(k2);
+    }
+  });
+  function onCost(e) {
+    var el = e.target, f = el.getAttribute && el.getAttribute('data-ci');
+    if (!f) return;
+    var row = el.closest('.ci'), k = row.getAttribute('data-k2'), c = S[k][+row.getAttribute('data-i')];
+    if (!c) return;
+    if (f === 'budget' || f === 'paid') { var v = parseFloat(el.value); c[f] = isFinite(v) ? v : 0; } else c[f] = el.value;
+    save(); renderCost(k);
+  }
+  document.addEventListener('input', onCost);
+  document.addEventListener('change', onCost);
+  $('asOf').addEventListener('change', function () { ['wedding', 'reno'].forEach(function (k) { buildCostItems(k); }); });
+  document.querySelector('.tabs').addEventListener('keydown', function (e) {
+    var order = ['house', 'wedding', 'reno'], i = order.indexOf(S.tab), n = -1;
+    if (e.key === 'ArrowRight') n = (i + 1) % 3; else if (e.key === 'ArrowLeft') n = (i + 2) % 3; else if (e.key === 'Home') n = 0; else if (e.key === 'End') n = 2;
+    if (n >= 0) { e.preventDefault(); setTab(order[n], true); }
+  });
+  function costRefresh() { ['wedding', 'reno'].forEach(function (k) { buildCostItems(k); renderCost(k); }); setTab(S.tab); }
+  var h = (location.hash || '').replace('#', '');
+  if (['house', 'wedding', 'reno'].indexOf(h) >= 0) S.tab = h;
+  setTab(S.tab);
+
+})();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
